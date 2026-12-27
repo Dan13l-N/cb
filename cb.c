@@ -1,4 +1,4 @@
-﻿// cb.c - (a subset of) C in ELEVEN functions, less than 1000 lines
+// cb.c - (a subset of) C in ELEVEN functions, less than 1000 lines
 
 // Written by Robert Swierczek
 //
@@ -7,27 +7,30 @@
 // just enough features to allow self-compilation and a bit more
 
 // Additions by Daniel N:
-//  - added clock(), puts(), 'break' and 'switch', /* */ comments, NULL
+//  - added clock(), puts(), 'break', and 'switch', NULL, /* */comments
 //  - possibility to declare variables anywhere & initialize them
-//  - added opcodes ADI, ADC, SWI, CAS; removed ENT
+//  - added opcodes ADI, ADC, SWI, CAS, SLI; removed ENT
 
 #define _CRT_SECURE_NO_WARNINGS // for MSVC
-#include <stdio.h>
-#include <stdlib.h>
-#include <memory.h>
-#include <io.h>
-#include <time.h>
-#include <ctype.h>
-#include <stddef.h>
-#include <stdint.h>
+#include <stdio.h>   // printf()
+#include <stdlib.h>  // malloc() 
+#include <memory.h>  // memset() etc
+#include <time.h>    // clock()
+#include <stdint.h>  // INTPTR_MAX
+
+#ifdef _MSC_VER
+#include <io.h>      // open(), read(), close() live here on Windows
+#define open _open   // MSVC prefers the underscore names (the plain ones are deprecated)
+#define close _close
+#define read _read
+#else
+#include <fcntl.h>   // ...and here on Linux/macOS
+#include <unistd.h>  // (maybe you'll have to adapt this for your compiler!)
+#endif
 
 #if INTPTR_MAX == INT64_MAX // 64-bit platforms
 #define int   long long // an UGLY hack that ensures pointers fit into int's
 #endif
-
-#define open _open
-#define close _close
-#define read _read
 
 char* p, * lp, // current position in source code
 * data;   // data/bss pointer
@@ -42,11 +45,10 @@ loc,      // local variable offset = slots used for args + 2
 floc,     // first free variable offset
 line,     // current line number
 src,      // print source and assembly flag
-debug;    // print executed instructions
-
-int * loops, // positions of break-jumps
-* frsym,     // free symbol slot
-* scope;     // current scope (start of local symbols)
+debug,    // print executed instructions
+* loops,  // positions of break-jumps
+* frsym,  // free symbol slot
+* scope;  // current scope (start of local symbols)
 
 // tokens and classes (operators last and in precedence order)
 enum {
@@ -63,18 +65,17 @@ enum {
 
 // opcodes of the bytecode
 enum {
-  LEA, IMM, PHI, JMP, JSR, BZ, BNZ, SWI, ADI, ADC, ADJ, // have arg
+  LEA, IMM, PHI, SLI, SAI, JMP, JSR, BZ, BNZ, SWI, ADI, ADC, ADJ, // have arg
   RET, LI, LC, SI, SC, PHA, OR, XOR, AND, // no args
   EQ, NE, LT, GT, LE, GE, SHL, SHR, ADD, SUB, MUL, DIV, MOD, 
   CAS, // TWO args :O
   OPEN, READ, CLOS, PRTF, MALC, FREE, MSET, MCMP, CLCK, PUTS, EXIT // sys; no args
 };
 
-// types
-enum { CHAR, INT, PTR };
+enum { CHAR, INT, PTR }; // types
 
 // identifier offsets (since we can't create an ident struct), Idsz is the count
-enum { Tk, Hash, Name, Class, Type, Val, Idsz };
+enum { Tk, Hash, Name, Class, Type, Val, Args, Idsz };
 
 enum { FALSE, TRUE = !FALSE }; // handy boolean constants
 
@@ -92,8 +93,8 @@ int is_alpha(int c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
 int* dis(int* ptr)
 {
   printf("   %05d%5.4s", ptr - e0 + 1,
-    &"LEA ,IMM ,PHI ,JMP ,JSR ,BZ  ,BNZ ,SWI ,ADI ,ADC ,ADJ ,RET ,LI  ,LC  ,SI  ,SC  ,PSH ,"
-    "OR  ,XOR ,AND ,EQ  ,NE  ,LT  ,GT  ,LE  ,GE  ,SHL ,SHR ,ADD ,SUB ,MUL ,DIV ,MOD ,CAS ,"
+   &"LEA ,IMM ,PHI ,SLI ,SAI ,JMP ,JSR ,BZ  ,BNZ ,SWI ,ADI ,ADC ,ADJ ,RET ,LI  ,LC  ,SI  ,SC  ,"
+    "PSH ,OR  ,XOR ,AND ,EQ  ,NE  ,LT  ,GT  ,LE  ,GE  ,SHL ,SHR ,ADD ,SUB ,MUL ,DIV ,MOD ,CAS ,"
     "OPEN,READ,CLOS,PRTF,MALC,FREE,MSET,MCMP,CLCK,PUTS,EXIT,"[*++ptr * 5]);
 
   if (*ptr <= ADJ) printf(" %d", *++ptr);
@@ -112,7 +113,6 @@ void next() // reads a token from input and stores into variable tk
       if (src) {
         printf("%d: %.*s", line, p - lp, lp);
         lp = p;
-
         while (le < e) le = dis(le); // print bytecode
       }
       ++line;
@@ -142,9 +142,8 @@ void next() // reads a token from input and stores into variable tk
         return; 
       }
 
-      id[Class] = 0;
-      id[Name] = (int)pp; // add to the end, provisory
-      id[Hash] = tk;
+      id[Class] = 0; 
+      id[Hash] = tk; id[Name] = (int)pp; // add to the end, provisory      
       tk = id[Tk] = Id;
 
       frsym = id + Idsz; // update free symbol slot
@@ -187,8 +186,7 @@ void next() // reads a token from input and stores into variable tk
         if (*p) { ++p; ++p; } // skip the closing "*/"
       }
       else { // a / b
-        tk = Div; 
-        return;
+        tk = Div; return;
       }
       break;
 
@@ -196,14 +194,9 @@ void next() // reads a token from input and stores into variable tk
       pp = data;
       while (*p && *p != tk) {
         if ((ival = *p++) == '\\') {
-          if ((ival = *p++) == 'n') ival = '\n'; // handle \n
-          else if (ival >= '0' && ival <= '7') { // octal: \0 ... \377
-            ival = ival - '0';
-            if (*p >= '0' && *p <= '7') ival = ival * 8 + *p++ - '0';
-            if (*p >= '0' && *p <= '7') ival = ival * 8 + *p++ - '0';
-          }
+          if ((ival = *p++) == 'n') ival = '\n'; // handle \n; todo: \t, octal
         }
-        if (tk == '"') *data++ = ival;
+        if (tk == '"') *data++ = ival; // copy string to data byte by byte
       }
       ++p;
       if (tk == '"') ival = (int)pp; else tk = Num;
@@ -257,8 +250,7 @@ int rs(int l, int r, int op, int res, int comm)
     if (le > e) le = e; // fix the disassembler
     return IMM; // propagate info we just have a constant to the caller
   }
-
-  if (r == IMM && comm) { // convert PHA, IMM x => PHI x
+  else if (r == IMM && comm) { // convert PHA, IMM x => PHI x
     --e; e[-1] = PHI; *e = *(e + 1); // copy arg
     if (le > e) le = e; // fix the disassembler
   }
@@ -271,16 +263,16 @@ int rs(int l, int r, int op, int res, int comm)
 // IMM, LC, LI, or EXIT if anything else
 int expr(int lev)
 {
-  int t, * d, q, lc = EXIT, *oe = e;
+  int t, * d, q, lc = EXIT, * oe = e, lls = 0, gls = 0;
 
   switch (tk) // single item or left side first
   {
   case 0: err_("unexpected end of file in expression", NULL);
 
-  case Num:   next(); *++e = lc = IMM; *++e = ival; ty = INT; break; // 123
-  case Line_: next(); *++e = lc = IMM; *++e = line; ty = INT; break; // __LINE__
-  case CPS:   next(); *++e = lc = IMM; *++e = CLOCKS_PER_SEC; ty = INT; break;
-  case Null:  next(); *++e = lc = IMM; *++e = 0; ty = PTR; break; // NULL
+  case Line_: ival = line; // fall-through :)  __LINE__
+  case Num:   *++e = lc = IMM; *++e = ival; ty = INT; next(); break; // 123
+  case CPS:   *++e = lc = IMM; *++e = CLOCKS_PER_SEC; ty = INT; next(); break;
+  case Null:  *++e = lc = IMM; *++e = 0; ty = PTR; next(); break; // NULL
 
   case '"':
     *++e = lc = IMM; *++e = ival; next();
@@ -300,11 +292,11 @@ int expr(int lev)
     *++e = lc = IMM; *++e = (ty == CHAR) ? sizeof(char) : sizeof(int);
     ty = INT; break;
 
-  case Id: // variable, enum, function...
+  case Id: // variaćble, enum, function...
     d = id; next();
     if (tk == '(') { // somefunc(
       next();
-      t = 0;
+      t = 0; // arg count in call
       while (tk != ')') {
         if (expr(Assign) == IMM) { e[-1] = PHI; } // IMM x => PHI x
         else { *++e = PHA; }
@@ -314,13 +306,15 @@ int expr(int lev)
       }
       next(); lc = EXIT;
 
-      switch (d[Class]) 
+      switch (d[Class])
       {
       case Sys: *++e = d[Val]; break;
       case Fun: *++e = JSR; *++e = d[Val]; break;
       default: err_("bad function call", d);
       }
 
+      if (d[Args] < 99 && d[Args] != t) err_("wrong number of args in a call to", d);
+      
       if (t) { *++e = lc = ADJ; *++e = t; } // drop args from stack
       ty = d[Type];
     }
@@ -330,8 +324,8 @@ int expr(int lev)
     else { // local or global variable
       switch (d[Class]) 
       {
-      case Loc: *++e = LEA; *++e = loc - d[Val]; break;
-      case Glo: *++e = IMM; *++e = d[Val]; break;
+      case Loc: *++e = LEA; *++e = lls = loc - d[Val]; break;
+      case Glo: *++e = IMM; *++e = gls = d[Val]; break;
       default: err_("undefined variable", d);
       }
       *++e = lc = ((ty = d[Type]) == CHAR) ? LC : LI; // load val
@@ -342,7 +336,6 @@ int expr(int lev)
     next();
     if (tk == Int || tk == Char) { // (int), (int*) etc.
       t = (tk == Int) ? INT : CHAR; next();
-
       t = parse_ptr(t); // count *'s
       expect(')', "bad cast");
       lc = expr(Inc);
@@ -418,9 +411,17 @@ int expr(int lev)
     case Assign: // = ...
       next();
       if (olc != LC && olc != LI) err_("bad lvalue in assignment", NULL);
-      *e = PHA;
+      
+      if ((lls || gls) && olc == LI) { 
+        --e; --e; --e; if (le > e) le = e; // discard LEA nn, LI
+      } 
+      else *e = PHA; // convert LI to PHA
       expr(Assign); // expr right from =
-      *++e = ((ty = t) == CHAR) ? SC : SI; // note: += can be similar, but maybe mul needed...
+      ty = t;
+      if (lls && olc == LI) { *++e = SLI; *++e = lls; }
+      else if (gls && olc == LI) { *++e = SAI; *++e = gls; }
+      else { *++e = t == CHAR ? SC : SI; }
+      lls = gls = 0;
       break;
 
     case Cond: // ? ... : .... (we must take care NOT to return IMM!)
@@ -480,7 +481,9 @@ int expr(int lev)
         *++e = SUB; *++e = PHA; *++e = IMM; *++e = sizeof(int); *++e = q = DIV; ty = INT;
       }
       else if ((ty = t) > PTR) { // ptr - n (pointer offset)
-        *++e = PHI; *++e = sizeof(int); *++e = MUL; *++e = q = SUB;
+        if (q == IMM) { *e = *e * sizeof(int); } // change the generated code
+        else { *++e = PHI; *++e = sizeof(int); *++e = MUL; }
+        *++e = q = SUB;
       }
       else { // x - y (two integers)
         lc = rs(olc, q, SUB, e[-2] - *e, 0);
@@ -493,11 +496,8 @@ int expr(int lev)
       int inc = (ty > PTR) ? sizeof(int) : sizeof(char);
       if (tk == Dec) { inc = -inc; }
 
-      *e = (ty == CHAR) ? ADC : ADI; // Lx =>- ADI / ADC
-      *++e = inc;
-
-      *++e = PHI; *++e = -inc;
-      *++e = ADD;
+      *e = (ty == CHAR) ? ADC : ADI; *++e = inc; // Lx =>- ADI / ADC
+      *++e = PHI; *++e = -inc; *++e = ADD;
       next();
     } break;
 
@@ -513,6 +513,7 @@ int expr(int lev)
 
       if (q == IMM && !e) { --e; le = --e; } else *++e = ADD;
       *++e = lc = ((ty = t - PTR) == CHAR) ? LC : LI;
+      lls = gls = 0; // SLI etc don't apply to lv[n]
       break;
 
     default: printf("Error in line %d: compiler error tk=%d\n", line, tk); exit(-1);
@@ -561,8 +562,7 @@ int* stmt(int* brk, int outvars, int swblk)
       }
 
       int* vid = id;
-      vid[Type] = ty;
-      vid[Val] = floc;
+      vid[Type] = ty; vid[Val] = floc;
 
       ++floc; next();
 
@@ -740,18 +740,22 @@ int* stmt(int* brk, int outvars, int swblk)
   case ';': next(); break; // empty statement
   
   default: // expression, function call...
-    expr(Assign);
-    expect(';', "semicolon expected");
+    expr(Assign); expect(';', "semicolon expected");
   }
   return brk;
 }
 
+#if INTPTR_MAX == INT64_MAX // 64-bit platforms
+#undef int // revert to standard int
+#endif
 int main(int argc, char** argv)
+#if INTPTR_MAX == INT64_MAX // 64-bit platforms
+#define int long long // again 64-bit int
+#endif
 {
   int ty, *sp, a, *t; // type, "registers", temp
 
   --argc; ++argv;
-
   if (argc > 0 && **argv == '-' && (*argv)[1] == 's') { src = 1; --argc; ++argv; }
   if (argc > 0 && **argv == '-' && (*argv)[1] == 'd') { debug = 1; --argc; ++argv; }
   if (argc < 1) { 
@@ -762,7 +766,6 @@ int main(int argc, char** argv)
   }
 
   int fd = open(*argv, 0);
-
   if (fd < 0) { printf("Error: couldn't open '%s'\n", *argv); return -1; }
 
   int poolsz = 256 * 1024; // arbitrary size of various memory pools...
@@ -781,13 +784,13 @@ int main(int argc, char** argv)
 
   p = "char else enum if int return break sizeof for switch case default while " // keywords
     "__LINE__ CLOCKS_PER_SEC NULL " // constants we smuggle as keywords
-    "open read close printf malloc free memset memcmp clock puts exit void main"; // std func
+    " 2 open 3 read 1 close 99 printf 1 malloc 1 free 3 memset 3 memcmp 0 clock 1 puts 1 exit void main"; // std func
 
   // add keywords and "keywords" to symbol table
   int i = Char; while (i <= Null) { next(); id[Tk] = i++; }
 
   // add predefined functions to symbol table
-  i = OPEN; while (i <= EXIT) { next(); id[Class] = Sys; id[Type] = INT; id[Val] = i++; } 
+  i = OPEN; while (i <= EXIT) { next(); ty = ival; next(); id[Class] = Sys; id[Type] = INT; id[Val] = i++; id[Args] = ty; }
   
   next(); id[Tk] = Char; // handle void type
   next(); // read 'main' from the string above
@@ -825,8 +828,8 @@ int main(int argc, char** argv)
           if (tk == Assign) { // val = ...
             next();
             if (expr(Assign) != IMM) err_("bad enum initializer", NULL);
-            i = *e; // take value from the generated code
-            --e; --e; // discard the generated code
+            i = *e; --e; --e; // take value from the generated code, and discard the code
+            if (le > e) le = e;
           }
           eid[Class] = Num; eid[Type] = INT; eid[Val] = i++;
           if (tk == ',') next();
@@ -846,11 +849,10 @@ int main(int argc, char** argv)
       id[Type] = ty;
 
       if (tk == '(') { // function decl
-        id[Class] = Fun;
-        id[Val] = (int)(e + 1); // entry point
-
+        t = id;
+        t[Class] = Fun; t[Val] = (int)(e + 1); // entry point
+       
         scope = frsym; // new scope for args and locals
-
         next(); i = 0;
         while (tk != ')') { // parse arguments
           ty = INT;
@@ -873,14 +875,13 @@ int main(int argc, char** argv)
           id[Class] = Loc; // set other fields
           id[Type] = ty;
           id[Val] = i; // one local offset defined
-          ++i;
-          next();
+          ++i; next();
 
           if (tk == ',') next();
         }
 
-        // no forward declarations for now...
-        next();
+        t[Args] = i; // store arg count
+        next(); // no forward declarations for now...
         if (tk != '{') err_("bad function definition", NULL);
 
         // arg "locations": <bp> <pc> i-1 i-2 ... 1  0
@@ -919,9 +920,8 @@ int main(int argc, char** argv)
   // .... [lv][lv][bp][pc][ar][ar]...
   //               |
   //               bp
-
-  // small stub with just PHA, EXIT *on stack* ?!?!
-  *--sp = EXIT; // call EXIT if main returns
+  //
+  *--sp = EXIT; // call EXIT if main returns <--- small stub ON STACK
   *--sp = PHA; t = sp; // this comes before EXIT
 
   *--sp = argc; // args for main()
@@ -937,12 +937,13 @@ int main(int argc, char** argv)
     if (debug) { printf("%d> ", cycle); dis(pc); }
 
     ++pc;
-
     switch (i) // dispatch and execute current instruction
     {
     case LEA: a = (int)(bp + *pc); ++pc; break; // local var address -> a
     case IMM: a = *pc; ++pc; break;
     case PHI: *--sp = *pc; ++pc; break; // push global address or immediate
+    case SLI: *(bp + *pc) = a; ++pc; break; // a -> local int var
+    case SAI: *(int*)(*pc) = a; ++pc; break; // a -> global int var
     case JMP: pc = (int*)*pc; break;    // jump
     case JSR: *--sp = (int)(pc + 1); pc = (int*)*pc; // save PC, jump to subroutine
               *--sp = (int)bp; bp = sp; break;       // save BP, adjust BP
