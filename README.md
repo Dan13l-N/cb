@@ -75,9 +75,11 @@ LEA offs
 ADI nn
 ```
 
-### `SWI` *nn*, `CAS` *nn*, *offs*
+### `SWI` *nn*, `CAS` *val*, *offs*
 
 This is a biggest change in the bytecode interpreter. The `SWI` instruction points to a `CAS` instruction, which can point to another `CAS` instruction; the bytecode interpreter goes over that linked list trying to match the value in the a register. The final `CAS` points to something else (I use `IMM` to mark the end of the list) which is then jumped to if no values match (which then corresponds to the `default` label in the `switch` statement). The `CAS` instruction is the only instruction with two arguments. It's just skipped in execution.
+
+### `ENT` *nn*, `LEV`
 
 Furthermore, opcode `ENT` has been removed. In C4, it adjusted the bp register and reserved room for local variables. In CB, adjustment of bp is done in `JSR`, and to adjust sp, I use the existing `ADJ` instruction with a negative offset. Consequently, I've renamed the `LEV` opcode to `RET`.
 
@@ -89,7 +91,7 @@ These bytecode improvements have improved the speed. The greatest improvement co
 
 Constant folding is what beginners often ask -- when a compiler sees `3 + 4`, why it can't add numbers right away? Of course compilers do it, except the simplest ones -- such as C4. The reason is that the simplest compilers, when they reach `+`, have forgotten that left of it they had a *constant*. They simply keep track of the last thing (token) only. My improvement, in the `expr` function, was to return what the function has produced. If it produced a single `IMM` *nn* statement, it returns `IMM`. After the compiler handles the left side, it knows if it was a constant, then it recursively handles the right side, and gets back information if that was a constant too. And only *then* it can add two constants, remove the code the right-side handling did, and update the argument of the `IMM` instruction from the left side.
 
-And then it continues, because we can have `1 + 2 + 3`, which will be converted to just `IMM 6`. When it sees something on the right side that's not a constant, it stops, but everything before has been "folded", e.g. `1 + 2 + x` will be converted to `3 + 4`. And when it's done, it returns.
+And then it continues, because we can have `1 + 2 + 3`, which will be converted to just `IMM 6`. When it sees something on the right side that's not a constant, it stops, but everything before has been "folded", e.g. `1 + 2 + x` will be converted to `3 + x`. And when it's done, it returns.
 
 The algorithm I have invented is probably far from optimal, uses too much variables and can be done more elegantly (AI disliked it) -- but I leave such improvements for later. Without constant folding, you can't write `case -1:` or `case C1 | C2:`. You can't set values of `enum`s to some constant expression, which I do to define `TRUE`:
 
