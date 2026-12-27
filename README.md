@@ -75,7 +75,7 @@ LEA offs
 ADI nn
 ```
 
-### `SWI` *nn*, `CAS` *val*, *offs*
+### `SWI` *addr*, `CAS` *nn*, *addr*
 
 This is a biggest change in the bytecode interpreter. The `SWI` instruction points to a `CAS` instruction, which can point to another `CAS` instruction; the bytecode interpreter goes over that linked list trying to match the value in the a register. The final `CAS` points to something else (I use `IMM` to mark the end of the list) which is then jumped to if no values match (which then corresponds to the `default` label in the `switch` statement). The `CAS` instruction is the only instruction with two arguments. It's just skipped in execution.
 
