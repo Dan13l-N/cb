@@ -87,7 +87,7 @@ Furthermore, opcode `ENT` has been removed. In C4, it adjusted the bp register a
 
 These bytecode improvements have improved the speed. The greatest improvement comes from the ability to use `switch` in the bytecode interpreter, which improved the speed roughly by the factor of 4.
 
-## How constant folding works ##
+## How constant folding works
 
 Constant folding is what beginners often ask -- when a compiler sees `3 + 4`, why it can't add numbers right away? Of course compilers do it, except the simplest ones -- such as C4. The reason is that the simplest compilers, when they reach `+`, have forgotten that left of it they had a *constant*. They simply keep track of the last thing (token) only. My improvement, in the `expr` function, was to return what the function has produced. If it produced a single `IMM` *nn* statement, it returns `IMM`. After the compiler handles the left side, it knows if it was a constant, then it recursively handles the right side, and gets back information if that was a constant too. And only *then* it can add two constants, remove the code the right-side handling did, and update the argument of the `IMM` instruction from the left side.
 
@@ -99,19 +99,23 @@ The algorithm I have invented is probably far from optimal, uses too much variab
 enum { FALSE, TRUE = !FALSE };
 ```
 
-## Further plans ##
+## Use of AI
 
-My plans are to implement `float` and `double` (likely both internally as `double`) and other simple things -- check of argument count in function calls, and two rather simple things: `for` and `continue`.
+I've used the free version of [Claude Sonnet 5.5](https://claude.ai/) to review my code and find why it crashed once. It did found some bugs I wasn't aware of, and proposed some changes I didn't accepted (it disliked the way I implemented the `rs()` function which does the final step of constant folding), because they would just move the complexity to another location and add yet another `switch`-`case`. AI never did a really full review, it never checked my comments and so on, likely because I've used a free version. Some things it proposed, e.g. to change from printing disassembled code during parse to the final stage, I will implement in future versions.
 
-But to implement `for` in one pass without awkward jumps, I'll have to change jumps to relative offsets, since then I'll be able to move the "step" in the `for` loop to be after the body. This is impossible now since `JMP` contains an absolute address in code, and step can contain jumps (e.g. if `||` or `?:` are used). The idea is to compile code as it comes, and then swap the body and the step:
+## Further plans
+
+My plans are to implement `float` and `double` (likely both internally as `double`), which is a considerable work (at the moment, everything is either an `int` or a `char`) and a few simpler things -- check of argument count in function calls and `for` and `continue` statements.
+
+But to implement `for` in one pass without awkward jumps, I'll have to change jumps to relative offsets, since then I'll be able to move the "step" in the `for` loop to be after the body. This is impossible now since `JMP` contains an absolute address in code, and a step can contain jumps (e.g. if `||` or `?:` are used). The idea is to compile code as it comes, and then swap the body and the step:
 
 | before | after reorder |
 |--------|---------------|
 | init | init |
 | condition | condition |
 | jump if not met | jump if not met |
-| step | body |
-| body | step |
+| **step** | **body** |
+| **body** | **step** |
 | jump to condition | jump to condition |
 
-Another possible improvement (I admit, this was suggested by AI I have used for code review, but I postponed it for now) is to output the disassembled listing (`-s` option) to the time when everything has been compiled, and all code rewrites and reorders have been done.
+Another possible improvement (suggested by AI I have used for code review, but I postponed it for now) is to output the disassembled listing (`-s` option) to the time when everything has been compiled, and all code rewrites and reorders have been done, because the way it works now crashed the program more than once (I have fixed it).
