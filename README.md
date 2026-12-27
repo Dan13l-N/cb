@@ -93,7 +93,7 @@ Constant folding is a feature beginners often ask about -- when a compiler sees 
 
 My improvement, in the `expr` function, was to return what the function has produced. If it produced a single `IMM` *nn* statement, it returns `IMM`. After the compiler handles the left side, it knows if it was a constant. Then it *recursively calls itself* to handle the right side, and gets back information if that was a constant too. And only *then* it can add two constants, remove the code the right-side handling created, and update the argument of the `IMM` instruction from the left side. So `1 + 2 * 3` will be compiled to `IMM 7`.
 
-And then it continues, because we can have `1 + 2 + 3`, which will be converted to just `IMM 6`. When it sees something on the right side that's not a constant, it stops, but everything before has been "folded", e.g. `1 + 2 + x` will be converted to `3 + x`. And when it's done, it returns.
+And then it continues, because we can have `1 + 2 * 3 + 5`, which will be converted to just `IMM 12`. When it sees something on the right side that's not a constant, it stops, but everything before has been "folded", e.g. `1 + 2 + x` will be converted to `3 + x`. And when it's done, it returns.
 
 The algorithm I have invented is probably far from optimal, uses too much variables and can be done more elegantly (AI disliked it) -- but I leave such improvements for later. Without constant folding, you can't write `case -1:` or `case C1 | C2:`. You can't set values of `enum`s to some constant expression, which I do to define `TRUE`:
 
