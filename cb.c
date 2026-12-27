@@ -990,7 +990,7 @@ int main(int argc, char** argv)
     case MSET: a = (int)memset((char*)sp[2], sp[1], *sp); break;
     case MCMP: a = memcmp((char*)sp[2], (char*)sp[1], *sp); break;
     case CLCK: a = clock(); break;
-    case PUTS: t = sp + pc[1]; a = puts((char*)t[-1]); break;
+    case PUTS: a = puts((char*)*sp); break;
     case EXIT: printf("exit(%d) executed cycles: %d\n", *sp, cycle); return *sp;
     default: printf("unknown instruction = %d! cycle = %d\n", i, cycle); return -1;
     }
