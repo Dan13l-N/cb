@@ -5,7 +5,7 @@ C4 is a bit famous C interpreter written by Robert Swierczek, in *only 4 C funct
 
 https://github.com/rswier/c4
 
-It's safe to say Robert is a much greater programmer than me. *Brawo!"
+It's safe to say Robert is a much greater programmer than me. *Brawo!*
 
 Nevertheless, I've decided to expand his code a bit, and ended up with a C interpreter with 11 (0xb) functions.
 
