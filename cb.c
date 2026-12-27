@@ -7,7 +7,7 @@
 // just enough features to allow self-compilation and a bit more
 
 // Additions by Daniel N:
-//  - added clockms(), puts(), 'break', and 'switch', /* */ comments
+//  - added clock(), puts(), 'break' and 'switch', /* */ comments, NULL
 //  - possibility to declare variables anywhere & initialize them
 //  - added opcodes ADI, ADC, SWI, CAS; removed ENT
 
@@ -995,4 +995,4 @@ int main(int argc, char** argv)
     }
   }
 }
-// end of file 
+// end of file
