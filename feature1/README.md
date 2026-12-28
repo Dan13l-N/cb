@@ -1,4 +1,4 @@
-# Feature #1: Better handling of local variables (i.e. less `ĄDJ`)
+# Feature #1: Better handling of local variables (i.e. less `ADJ`)
 
 The original C4 compiler had a very simple handling of local variables: *all local variables had to be declared at the start of the function*. 
 It simply looped over the initial declarations which stated with `int` or `float`, assigned their slots relative to the `bp` register, kept the
