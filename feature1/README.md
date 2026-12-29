@@ -143,8 +143,7 @@ The best thing is that our interpreter will be simpler and shorter.
 We'll simply emit `ADJ 0` at the start of each function and store the location of that `0` (in a global pointer). Every time we create a variable, we also
 check compiler variable `floc`. The expression `floc - loc` is the number of slot below `bp`.
 
-
-. . .
+The variable name `loc` is misleading. Actually, this is the difference between the variable number, including function arguments, and the `bp`.
 
 Then we can get rid of all ADJ's at the end of blocks!
 
@@ -171,7 +170,23 @@ But it leaves a problem with `printf()`. For it, we don't know the number of arg
 * code that emits function calls
 * the bytecode interpreter
 
-. . .
+For example, the code that handles function calls now looks like this:
+
+```C
+switch (d[Class])
+{
+case Sys: *++e = d[Val]; break;
+case Fun: *++e = JSR; *++e = d[Val]; break;
+default: err_("bad function call", d);
+}
+
+if (d[Args] < 99 && d[Args] != t) err_("wrong number of args in a call to", d);
+      
+if (d[Class] == Fun) {
+  if (t) { *++e = lc = ADJ; *++e = t; } // add ADJ to drop args from stack
+}
+else if (d[Args] == 99) { *++e = t; } // func with vararg (PRTF) has arg count as its arg
+```
 
 The `PRTF` is now interpreted much cleaner, without any reference to the instructions following it:
 ```C
@@ -179,3 +194,42 @@ case PRTF: t = sp + *pc; a = printf((char*)t[-1], t[-2], t[-3], t[-4], t[-5], t[
 ```
 
 And after these changes, we're a bit up, to 991 lines.
+
+## Fixing disassembler output
+
+If you do `-s` on a source code, you'll now see something like:
+
+```
+20: void locals()
+21: {
+22:   int a = 10;
+   00083 ADJ  -1
+   00085 IMM  10
+   00087 SLI  -1
+23:
+24:   printf("%d ", a);
+   00089 PHI  18808856
+   00091 LEA  -1
+   00093 LI
+   00094 PSH
+   00095 PRTF 2
+25:
+26:   {
+27:     int a = 20;
+   00097 IMM  20
+   00099 SLI  -2
+```
+
+That is, the instruction `ADJ` at the start of the function shows we move `sp` to make room for just one variable. But we have more than one variable, and hopefully, we have changed that instruction! But you can't see it, since disassembled code is printed immediately when we read the next line, before any
+additional adjustments took place, before our compiler even saw there are more variables in the function.
+
+It's time to move printing bytecode to after everything has been compiled. But how to keep information what parts of code correspond to what lines?
+
+I have asked AI (Claude Sonnet) what my options are, and it listed some, some of them looking very complicated. I've decided not to copy the code it produced,
+but to make something simpler. I will have two additional arrays:
+
+* an array with pairs: source code position, matching line number
+* and another array with start positions of lines within the source
+
+```
+```
