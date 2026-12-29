@@ -1,4 +1,6 @@
-# Feature #1: Better handling of local variables (i.e. less `ADJ`)
+# Feature #1: Have less `ADJ`
+
+## Better handling of local variables
 
 The original C4 compiler had a very simple handling of local variables: *all local variables had to be declared at the start of the function*. 
 It simply looped over the initial declarations which stated with `int` or `float`, assigned their slots relative to the `bp` register, kept the
@@ -145,3 +147,26 @@ check compiler variable `floc`. The expression `floc - loc` is the number of slo
 . . .
 
 Then we can get rid of all ADJ's at the end of blocks!
+
+## Adjusting stack after each external call
+
+After each external function call -- i.e. `read()`, `printf()`, or functions I've added, like `clock()`, there's an `ADJ` instruction (unless the function
+had no arguments) that discards the arguments from the stack. Just look how each `printf` looks compiled:
+
+Actually, C4 bytecode interpreter *expects* that `ADJ` in a small a bug ugly hack. Look how `PRNF` is interpreted:
+
+```C
+case PRTF: t = sp + pc[1]; a = printf((char*)t[-1], t[-2], t[-3], t[-4], t[-5], t[-6]); break;
+```
+What is that `pc[1]`? That's reading the argument of the *following* `ADJ` and getting the number of arguments so that we could pass the to the C library `printf()` in the reverse order (as it expects it)!
+
+But *why* we have that adjustment at all? I mean, `close()` has always one argument (and I have implemented checking that in calls, the original C4 made no
+check). Why can't the implementation of each call adjust `sp`? Of course it can.
+
+But it leaves a problem with `printf()`. For it, we don't know the number of arguments! Why don't we have that stack adjustment as an *argument* of each `printf()`? This means one instruction less in each library call! And that makes the implementation of `PRNF` much less of a hack! We have to adjust three places:
+
+* the disassembler
+* code that emits function calls
+* the bytecode interpreter
+
+. . .
